@@ -25,6 +25,10 @@ jobs:
           echo "test_path=$(jq -r .test_path frozen.json)" >> "$GITHUB_OUTPUT"
           echo "run_cmd=$(jq -r .run_cmd frozen.json)" >> "$GITHUB_OUTPUT"
           echo "accept_hash=$(jq -r .accept_hash frozen.json)" >> "$GITHUB_OUTPUT"
+      - name: Pin Node 20 (deterministic runner)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
       - name: Check out the coder's submission (code only)
         env:
           SUB: ${{ github.event.client_payload.submission_repo }}
