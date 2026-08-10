@@ -1,0 +1,61 @@
+name: squash-judge
+# The TRUSTED RUNNER. Triggered by Squash (repository_dispatch) with a coder's submission.
+# It fetches SQUASH's frozen acceptance test, runs it against the coder's code in this
+# ephemeral, Squash-controlled job, and signs the verdict with RUNNER_SECRET. The coder's
+# repo cannot edit this workflow or read this secret — so it can never sign its own payout.
+on:
+  repository_dispatch:
+    types: [judge]
+jobs:
+  judge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch Squash's frozen test
+        id: fetch
+        env:
+          RUNNER_SECRET: ${{ secrets.RUNNER_SECRET }}
+          WORKER: ${{ vars.WORKER_URL }}
+          SPEC_ID: ${{ github.event.client_payload.spec_id }}
+        run: |
+          TS=$(date +%s)
+          BODY=$(printf '{"spec_id":"%s","ts":%s}' "$SPEC_ID" "$TS")
+          SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$RUNNER_SECRET" | awk '{print $NF}')
+          curl -sS -X POST "$WORKER/runner/fetch" -H "X-Squash-Signature: $SIG" \
+            -H "Content-Type: application/json" -d "$BODY" > frozen.json
+          echo "test_path=$(jq -r .test_path frozen.json)" >> "$GITHUB_OUTPUT"
+          echo "run_cmd=$(jq -r .run_cmd frozen.json)" >> "$GITHUB_OUTPUT"
+          echo "accept_hash=$(jq -r .accept_hash frozen.json)" >> "$GITHUB_OUTPUT"
+      - name: Check out the coder's submission (code only)
+        env:
+          SUB: ${{ github.event.client_payload.submission_repo }}
+        run: git clone --depth 1 "https://github.com/$SUB" work
+      - name: Run the FROZEN test against the coder's code  (no secret in this step)
+        id: run
+        continue-on-error: true
+        env:
+          TEST_PATH: ${{ steps.fetch.outputs.test_path }}
+          RUN_CMD: ${{ steps.fetch.outputs.run_cmd }}
+        run: |
+          cd work
+          mkdir -p "$(dirname "$TEST_PATH")"
+          jq -r .test_content ../frozen.json > "$TEST_PATH"   # overwrite the repo's own test
+          set +e; bash -c "$RUN_CMD"; echo "code=$?" >> "$GITHUB_OUTPUT"
+      - name: Sign & post the verdict  (trusted step — has the secret, runs no coder code)
+        env:
+          RUNNER_SECRET: ${{ secrets.RUNNER_SECRET }}
+          WORKER: ${{ vars.WORKER_URL }}
+          SPEC_ID: ${{ github.event.client_payload.spec_id }}
+          REPO_ID: ${{ github.event.client_payload.repo_id }}
+          PAYEE: ${{ github.event.client_payload.payee_gh_id }}
+          SHA: ${{ github.event.client_payload.head_sha }}
+          HASH: ${{ steps.fetch.outputs.accept_hash }}
+          CODE: ${{ steps.run.outputs.code }}
+        run: |
+          VERDICT=$([ "$CODE" = "0" ] && echo pass || echo fail)
+          TS=$(date +%s)
+          BODY=$(printf '{"spec_id":"%s","verdict":"%s","repo_id":%s,"payee_gh_id":%s,"head_sha":"%s","accept_hash":"%s","ts":%s}' \
+            "$SPEC_ID" "$VERDICT" "$REPO_ID" "$PAYEE" "$SHA" "$HASH" "$TS")
+          SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$RUNNER_SECRET" | awk '{print $NF}')
+          echo "verdict=$VERDICT (exit $CODE) accept_hash=$HASH"
+          curl -sS -X POST "$WORKER/webhooks/ci" -H "X-Squash-Signature: $SIG" \
+            -H "Content-Type: application/json" -d "$BODY" -w '\nSquash Worker: %{http_code}\n'
