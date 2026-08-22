@@ -30,7 +30,11 @@ async function authoredByPayee() {
     headers: { Accept: "application/vnd.github+json", "User-Agent": "squash-runner", Authorization: `Bearer ${process.env.GH_TOKEN}` } });
   if (!r.ok) return false;
   const c = await r.json();
-  return c?.author?.id === job.payee_gh_id;
+  // Normal rule: the commit is authored by the payee. Machine lane: the worker already PROVED
+  // (with the operator's own Cursor key) that this commit came from the payee's agent run, and
+  // passed the allowlisted agent author id as job.agent_author_id — accept that author too.
+  return c?.author?.id === job.payee_gh_id
+    || (job.agent_author_id != null && c?.author?.id === job.agent_author_id);
 }
 
 const ts = Math.floor(Date.now() / 1000);
