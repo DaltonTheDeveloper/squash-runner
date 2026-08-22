@@ -37,7 +37,7 @@ const ts = Math.floor(Date.now() / 1000);
 if (job.phase === "red") {
   // red = the frozen test FAILS at base (proves the test is real + not already solved).
   if (Number(result.exit_code) !== 0)
-    await post("/webhooks/ci", { red: true, spec_id: job.spec_id, repo_id: job.repo_id, accept_hash: test.accept_hash, base_sha: job.base_sha ?? null, image_digest: result.image_digest ?? null, ts });
+    await post("/webhooks/ci", { red: true, verdict: "fail", spec_id: job.spec_id, repo_id: job.repo_id, accept_hash: test.accept_hash, base_sha: job.base_sha ?? null, image_digest: result.image_digest ?? null, ts });
 } else {
   const pass = Number(result.exit_code) === 0 && (await authoredByPayee());
   await post("/webhooks/ci", { spec_id: job.spec_id, verdict: pass ? "pass" : "fail", repo_id: job.repo_id, payee_gh_id: job.payee_gh_id, head_sha: job.head_sha, base_sha: job.base_sha ?? null, accept_hash: test.accept_hash, image_digest: result.image_digest ?? null, ts });
