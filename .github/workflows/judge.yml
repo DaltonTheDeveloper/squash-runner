@@ -50,7 +50,11 @@ jobs:
         run: |
           set +e                                               # capture the real exit code, don't abort on a failing test
           CMD=$(node -e "console.log(require('../contract/test.json').run_cmd)")
-          bash -lc "$CMD"                                       # arbitrary coder code runs here; NO secret to steal
+          # Hermetic-ish exec: strip env-injection vectors a solver could set via a committed
+          # preload/postinstall, and use a NON-login/NON-rc shell so no profile is sourced. The
+          # frozen test file was already overwritten with the platform's copy in the step above.
+          env -u NODE_OPTIONS -u PYTHONSTARTUP -u PYTHONPATH -u BABEL_DISABLE_CACHE -u RUBYOPT \
+            bash --noprofile --norc -c "$CMD"                  # arbitrary coder code runs here; NO secret to steal
           echo "exit=$?" >>"$GITHUB_OUTPUT"
       - run: node -e "require('fs').writeFileSync('result.json',JSON.stringify({exit_code:Number(process.env.EX||1),image_digest:process.env.ImageOS||null}))"
         env: { EX: "${{ steps.run.outputs.exit }}" }
